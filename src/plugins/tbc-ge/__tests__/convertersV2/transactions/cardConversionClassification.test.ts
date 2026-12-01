@@ -3,7 +3,7 @@ import { annotateTbcOperations } from '../../../cardConversions'
 import { convertTransactionsV2 } from '../../../converters'
 import { TransactionRecordV2Class } from '../../../common-tests/classes'
 import { TbcHistoryV2, TransactionRecordV2 } from '../../../models'
-import { AccountType, Transaction } from '../../../../../types/zenmoney'
+import { AccountType, Movement, Transaction } from '../../../../../types/zenmoney'
 import { adjustTransactions } from '../../../../../common/transactionGroupHandler'
 
 const bookingDate = Date.parse('2026-06-04T20:00:00.000Z')
@@ -51,7 +51,7 @@ function histories (): TbcHistoryV2[] {
   ]
 }
 
-function exchange (id = 1001): Transaction {
+function exchange (id = 1001): Transaction & { movements: [Movement, Movement] } {
   return {
     hold: false,
     date: new Date(bookingDate),
@@ -79,6 +79,23 @@ it('matches the bank booking bucket even when the older purchase is filtered fro
     ],
     merchant: null,
     comment: 'კონვერტაცია',
+    tbcOperation: { kind: 'card_conversion', purchaseMovementId: 'd_2001' }
+  }])
+})
+
+it('matches the observed local-currency POS type while retaining the same settlement guards', () => {
+  const source = histories()
+  source[1].data.currency = 'GEL'
+  source[1].data.account.instrument = 'GEL'
+  source[1].transactionsByDate[0].transactions = [
+    rawFx(1001, 202, 30, 'GEL'),
+    { ...rawPurchase(), amount: -30, currency: 'GEL', typeCode: 'XFerLcyIntraBank' }
+  ]
+  const transaction = exchange()
+  transaction.movements[1].sum = 30
+
+  expect(annotateTbcOperations([transaction], source)).toEqual([{
+    ...transaction,
     tbcOperation: { kind: 'card_conversion', purchaseMovementId: 'd_2001' }
   }])
 })

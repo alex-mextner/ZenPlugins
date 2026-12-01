@@ -52,7 +52,7 @@ function isSettled (source: SourceMovement): boolean {
 function isPurchase (source: SourceMovement): boolean {
   const record = source.record
   return isSettled(source) && source.data.account.type === AccountType.ccard &&
-    record.typeCode === 'XFerFcyIntraBank' && record.transactionSubtype === 30 &&
+    (record.typeCode === 'XFerFcyIntraBank' || record.typeCode === 'XFerLcyIntraBank') && record.transactionSubtype === 30 &&
     record.foreignId === null && typeof record.secondaryId === 'string' && /^\d+$/.test(record.secondaryId) &&
     typeof record.title === 'string' && record.title.startsWith('POS - ') && record.amount < 0
 }
