@@ -1,6 +1,5 @@
 // Keep private TBC annotations behind the consuming adapter's explicit capability.
-import { scrape } from '../index'
-import { fetchAccountsV2, fetchCardsV2, fetchDepositsV2, fetchLoansV2, fetchTransactionsV2, loginV2 } from '../api'
+import { fetchHistoryV2 } from '../fetchApi'
 import { TransactionRecordV2Class } from '../common-tests/classes'
 import { patchTransactions } from '../../../common/adapters'
 
@@ -14,7 +13,12 @@ jest.mock('../api', () => ({
   fetchDepositStatementsV2: jest.fn()
 }))
 
+// The configured esbuild transformer does not hoist mocks above static imports.
+const { fetchAccountsV2, fetchCardsV2, fetchDepositsV2, fetchLoansV2, fetchTransactionsV2, loginV2 } = require('../api')
+const { scrape } = require('../index')
+
 const originalZenMoney = global.ZenMoney
+const originalFetch = global.fetch
 const bookingDate = Date.parse('2026-06-04T20:00:00.000Z')
 
 // Synthetic source records retain the observed TBC discriminants and graph shape.
@@ -70,6 +74,9 @@ const expectedExchange = {
 
 let withPurchase
 let historyComplete
+let overlapPages
+let duplicateFx
+let historyRequests
 
 function records (data) {
   const debit = data.account.id === '101'
@@ -96,18 +103,42 @@ function records (data) {
 beforeEach(() => {
   withPurchase = true
   historyComplete = true
+  overlapPages = false
+  duplicateFx = false
+  historyRequests = []
   loginV2.mockResolvedValue({ cookies: [], auth: {} })
   fetchCardsV2.mockResolvedValue([product])
   fetchAccountsV2.mockResolvedValue(null)
   fetchLoansV2.mockResolvedValue([])
   fetchDepositsV2.mockResolvedValue([])
-  fetchTransactionsV2.mockImplementation(async (_session, _fromDate, data) => ({
-    transactionsByDate: [{ date: bookingDate, transactions: records(data) }],
-    complete: historyComplete
-  }))
+  fetchTransactionsV2.mockImplementation(async (session, fromDate, data) => {
+    if (overlapPages) {
+      return await fetchHistoryV2(session, fromDate, data)
+    }
+    return {
+      transactionsByDate: [{ date: bookingDate, transactions: records(data) }],
+      complete: historyComplete
+    }
+  })
+  global.fetch = async (_url, init) => {
+    const { coreAccountIds, lastSortColKey } = JSON.parse(init.body)
+    const currency = coreAccountIds[0].currency
+    const data = { account: { id: currency === 'EUR' ? '101' : '202' }, currency }
+    historyRequests.push({ currency, lastSortColKey })
+    let page = []
+    if (lastSortColKey === undefined) {
+      page = [{ date: bookingDate, transactions: records(data) }]
+    } else if (lastSortColKey !== 900 && (currency === 'USD' || duplicateFx)) {
+      const repeated = duplicateFx ? records(data) : records(data).slice(1)
+      const otherCurrency = { ...records(data)[0], transactionId: 900, movementId: 'd_900', currency: 'GEL' }
+      page = [{ date: bookingDate, transactions: [...repeated, otherCurrency] }]
+    }
+    return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
 })
 
 afterEach(() => {
+  global.fetch = originalFetch
   global.ZenMoney = originalZenMoney
 })
 
@@ -172,3 +203,14 @@ it('preserves an opted-in exchange when actual scrape receives incomplete histor
     tbcOperation: { kind: 'currency_exchange', reason: 'unmatched' }
   }])
 })
+
+it.each([false, true])('handles overlapping cursor pages through scrape without duplicating transfer legs, repeated FX=%p',
+  async repeatedFx => {
+    overlapPages = true
+    duplicateFx = repeatedFx
+    expect((await runScrape({ tbcOperationMetadata: true })).transactions).toEqual([{
+      ...expectedExchange,
+      tbcOperation: { kind: 'card_conversion', purchaseMovementId: 'd_2001' }
+    }])
+    expect(historyRequests).toHaveLength(repeatedFx ? 6 : 5)
+  })

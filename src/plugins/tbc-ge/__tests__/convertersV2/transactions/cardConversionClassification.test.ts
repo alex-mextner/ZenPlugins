@@ -272,3 +272,51 @@ it.each([0, 1])('keeps FX visible when source history %p is incomplete', history
     tbcOperation: { kind: 'currency_exchange', reason: 'unmatched' }
   }])
 })
+
+it.each([
+  { foreignId: 42 },
+  { amount: -12 },
+  { entryType: 'BlockedTransaction' as const }
+])('keeps conflicting same-ID purchase evidence ambiguous (%p)', change => {
+  const source = histories()
+  source[1].transactionsByDate[0].transactions.push({ ...rawPurchase(), ...change })
+  const transaction = exchange()
+
+  expect(annotateTbcOperations([transaction], source)).toEqual([{
+    ...transaction,
+    tbcOperation: { kind: 'currency_exchange', reason: 'ambiguous' }
+  }])
+})
+
+it.each([
+  { transactionId: 1001, first: false },
+  { transactionId: 1001, first: true },
+  { transactionId: 1002, first: false },
+  { transactionId: 1002, first: true }
+])('preserves a conflicting reference regardless of source order or changed transaction ID (%p)', conflict => {
+  const source = histories()
+  const records = source[0].transactionsByDate[0].transactions
+  const variant = { ...rawFx(1001, 101, -10, 'EUR'), transactionId: conflict.transactionId, foreignId: 42 }
+  if (conflict.first) {
+    records.unshift(variant)
+  } else {
+    records.push(variant)
+  }
+  const transaction = exchange()
+
+  expect(annotateTbcOperations([transaction], source)).toEqual([{
+    ...transaction,
+    tbcOperation: { kind: 'currency_exchange', reason: 'external_reference' }
+  }])
+})
+
+it('keeps a same-ID purchase with conflicting booking dates ambiguous', () => {
+  const source = histories()
+  source[1].transactionsByDate.push({ date: bookingDate - 86400000, transactions: [rawPurchase()] })
+  const transaction = exchange()
+
+  expect(annotateTbcOperations([transaction], source)).toEqual([{
+    ...transaction,
+    tbcOperation: { kind: 'currency_exchange', reason: 'ambiguous' }
+  }])
+})

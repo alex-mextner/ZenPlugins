@@ -1,4 +1,5 @@
 // Annotate inferred card settlement conversions without changing their movements.
+import { isEqual } from 'lodash'
 import { AccountType, Movement, Transaction } from '../../types/zenmoney'
 import { FetchHistoryV2Data, TbcHistoryV2, TbcOperation, TbcTransaction, TransactionRecordV2 } from './models'
 
@@ -6,6 +7,7 @@ interface SourceMovement {
   data: FetchHistoryV2Data
   bookingDate: number
   complete: boolean
+  ambiguous: boolean
   record: TransactionRecordV2
 }
 
@@ -24,7 +26,32 @@ function collectSource (histories: TbcHistoryV2[]): SourceMovement[] {
   return histories.flatMap(({ data, transactionsByDate, complete }) =>
     transactionsByDate.flatMap(bucket => bucket.transactions
       .filter(record => record.currency === data.currency && String(record.accountId) === data.account.id)
-      .map(record => ({ data, bookingDate: bucket.date, complete, record }))))
+      .map(record => ({ data, bookingDate: bucket.date, complete, ambiguous: false, record }))))
+}
+
+function sameSourceEvidence (left: SourceMovement, right: SourceMovement): boolean {
+  return left.bookingDate === right.bookingDate && left.complete === right.complete &&
+    left.data.iban === right.data.iban && left.data.account.type === right.data.account.type &&
+    left.data.currency === right.data.currency && isEqual(left.record, right.record)
+}
+
+function deduplicateSource (source: SourceMovement[]): SourceMovement[] {
+  const byIdentity = new Map<string, SourceMovement[]>()
+  for (const movement of source) {
+    const key = sourceKey(movement)
+    const variants = byIdentity.get(key) ?? []
+    if (variants.some(previous => sameSourceEvidence(previous, movement))) {
+      continue
+    }
+    // Retain conflicting versions of the same identity as negative evidence.
+    for (const previous of variants) {
+      previous.ambiguous = true
+      movement.ambiguous = true
+    }
+    variants.push(movement)
+    byIdentity.set(key, variants)
+  }
+  return Array.from(byIdentity.values()).flat()
 }
 
 function groupFx (source: SourceMovement[]): Map<number, SourceMovement[]> {
@@ -116,7 +143,8 @@ function inferOperation (group: SourceMovement[], purchases: SourceMovement[], c
   if (group.some(source => source.record.foreignId != null)) {
     return { kind: 'currency_exchange', reason: 'external_reference' }
   }
-  if (group.length > 2 || purchases.length > 1 ||
+  if (group.some(source => source.ambiguous) || purchases.some(source => source.ambiguous) ||
+    group.length > 2 || purchases.length > 1 ||
     purchases.some(purchase => (claims.get(sourceKey(purchase)) ?? 0) > 1)) {
     return { kind: 'currency_exchange', reason: 'ambiguous' }
   }
@@ -128,19 +156,21 @@ function inferOperation (group: SourceMovement[], purchases: SourceMovement[], c
   return { kind: 'card_conversion', purchaseMovementId: purchaseId }
 }
 
-function sourceGroup (transaction: Transaction, byMovement: Map<string, SourceMovement>, groups: Map<number, SourceMovement[]>): SourceMovement[] | null {
+function sourceGroup (transaction: Transaction, byMovement: Map<string, SourceMovement[]>, groups: Map<number, SourceMovement[]>): SourceMovement[] | null {
   if (transaction.movements.length !== 2) {
     return null
   }
   const source = transaction.movements.map(movement => {
     const key = movementKey(movement)
-    return key == null ? undefined : byMovement.get(key)
+    return key == null ? [] : byMovement.get(key) ?? []
   })
-  if (source[0] == null || source[1] == null ||
-    source[0].record.transactionId !== source[1].record.transactionId) {
+  if (!source[0].some(left => source[1].some(right => left.record.transactionId === right.record.transactionId))) {
     return null
   }
-  return groups.get(source[0].record.transactionId) ?? null
+  // Include every variant, even if a conflicting record changed its group ID.
+  const ids = new Set(source.flat().map(movement => movement.record.transactionId))
+  const related = Array.from(ids).flatMap(id => groups.get(id) ?? [])
+  return related.length === 0 ? null : related
 }
 
 function matchesOutput (transaction: Transaction, group: SourceMovement[]): boolean {
@@ -151,9 +181,15 @@ function matchesOutput (transaction: Transaction, group: SourceMovement[]): bool
 export function annotateTbcOperations (transactions: Transaction[], histories: TbcHistoryV2[]): TbcTransaction[] {
   // The raw booking bucket survives even when POS parsing dates a purchase earlier
   // and the incremental fromDate filter omits it from the normalized transactions.
-  const source = collectSource(histories)
+  const source = deduplicateSource(collectSource(histories))
   const groups = groupFx(source)
-  const byMovement = new Map(source.map(movement => [sourceKey(movement), movement]))
+  const byMovement = new Map<string, SourceMovement[]>()
+  for (const movement of source) {
+    const key = sourceKey(movement)
+    const variants = byMovement.get(key) ?? []
+    variants.push(movement)
+    byMovement.set(key, variants)
+  }
   const candidates = purchaseCandidates(groups, source)
   const claims = purchaseClaims(candidates)
 
