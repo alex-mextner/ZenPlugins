@@ -142,7 +142,7 @@ export function convertCardsV2 (apiAccounts: CardProductV2[]): PreparedCardV2[] 
         account: {
           id: account.id.toString(),
           type: AccountType.ccard,
-          title: `${apiAccount.typeText} ${account.currency}`,
+          title: `${apiAccount.friendlyName ?? apiAccount.typeText} ${account.currency}`,
           instrument: account.currency,
           syncIds: [apiAccount.iban, mainCard.numberSuffix],
           balance: account.balance

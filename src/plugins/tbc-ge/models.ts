@@ -446,7 +446,7 @@ export class TransactionStandardMovementV2 {
 
 export interface CardProductV2 {
   iban: string
-  friendlyName: null
+  friendlyName: string | null
   totalBalance: number
   currency: string
   primary: boolean
