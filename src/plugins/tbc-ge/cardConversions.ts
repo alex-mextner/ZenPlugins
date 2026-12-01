@@ -25,7 +25,7 @@ function movementKey (movement: Movement): string | null {
 function collectSource (histories: TbcHistoryV2[]): SourceMovement[] {
   return histories.flatMap(({ data, transactionsByDate, complete }) =>
     transactionsByDate.flatMap(bucket => bucket.transactions
-      .filter(record => record.currency === data.currency && String(record.accountId) === data.account.id)
+      .filter(record => String(record.accountId) === data.account.id)
       .map(record => ({ data, bookingDate: bucket.date, complete, ambiguous: false, record }))))
 }
 
@@ -182,6 +182,7 @@ export function annotateTbcOperations (transactions: Transaction[], histories: T
   // The raw booking bucket survives even when POS parsing dates a purchase earlier
   // and the incremental fromDate filter omits it from the normalized transactions.
   const source = deduplicateSource(collectSource(histories))
+    .filter(movement => movement.record.currency === movement.data.currency)
   const groups = groupFx(source)
   const byMovement = new Map<string, SourceMovement[]>()
   for (const movement of source) {

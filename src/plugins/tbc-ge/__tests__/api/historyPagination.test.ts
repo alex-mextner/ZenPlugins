@@ -30,7 +30,7 @@ function bucket (firstId: number, count = 1, date = bookingDate): TransactionsBy
 
 let requestCursors: Array<number | undefined>
 
-function respondWith (pages: TransactionsByDateV2[][]): void {
+function respondWith (pages: TransactionsByDateV2[][], statuses: number[] = []): void {
   requestCursors = []
   global.fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body)) as { lastSortColKey?: number }
@@ -39,7 +39,7 @@ function respondWith (pages: TransactionsByDateV2[][]): void {
     if (page === undefined) {
       throw new Error('Unexpected extra history request')
     }
-    return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json' } })
+    return new Response(JSON.stringify(page), { status: statuses[requestCursors.length - 1] ?? 200, headers: { 'content-type': 'application/json' } })
   }
 }
 
@@ -115,4 +115,14 @@ it('recognizes an empty terminal response as complete', async () => {
 
   expect(await fetchHistoryV2(session, fromDate, data)).toEqual({ transactionsByDate: [], complete: true })
   expect(requestCursors).toEqual([undefined])
+})
+
+it.each([401, 503])('does not treat an HTTP %p empty body as a complete terminal history page', async status => {
+  const page = [bucket(300)]
+  respondWith([page, []], [200, status])
+
+  await expect(fetchHistoryV2(session, fromDate, data)).resolves.toEqual({
+    transactionsByDate: page,
+    complete: false
+  })
 })

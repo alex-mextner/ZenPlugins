@@ -275,6 +275,7 @@ it.each([0, 1])('keeps FX visible when source history %p is incomplete', history
 
 it.each([
   { foreignId: 42 },
+  { currency: 'EUR' },
   { amount: -12 },
   { entryType: 'BlockedTransaction' as const }
 ])('keeps conflicting same-ID purchase evidence ambiguous (%p)', change => {

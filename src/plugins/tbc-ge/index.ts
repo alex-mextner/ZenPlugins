@@ -8,6 +8,9 @@ import { validateAuth } from './utils'
 
 export const scrape: ScrapeFunc<Preferences> = async ({ preferences, fromDate, toDate, isInBackground }) => {
   ZenMoney.locale = 'en'
+  // Standard ZenMoney DTOs must not receive private adapter annotations.
+  const adapter = ZenMoney as typeof ZenMoney & { features?: { tbcOperationMetadata?: boolean } }
+  const includeOperationMetadata = adapter.features?.tbcOperationMetadata === true
   let auth = ZenMoney.getData('auth') as AuthV2 | undefined
   if ((auth != null) && !validateAuth(auth)) {
     auth = undefined
@@ -68,7 +71,9 @@ export const scrape: ScrapeFunc<Preferences> = async ({ preferences, fromDate, t
   const histories: TbcHistoryV2[] = []
   for (const data of fetchHistoryV2Data) {
     const history = await fetchTransactionsV2(session, fromDate, data)
-    histories.push({ data, ...history })
+    if (includeOperationMetadata) {
+      histories.push({ data, ...history })
+    }
     const t = convertTransactionsV2(history.transactionsByDate, fromDate, data)
     for (const transaction of t) {
       const transactionId = transaction.movements[0].id as string
@@ -91,11 +96,9 @@ export const scrape: ScrapeFunc<Preferences> = async ({ preferences, fromDate, t
     }
   }
   const adjusted = adjustTransactions({ transactions })
-  // Standard ZenMoney DTOs must not receive private adapter annotations.
-  const adapter = ZenMoney as typeof ZenMoney & { features?: { tbcOperationMetadata?: boolean } }
   return {
     accounts,
-    transactions: adapter.features?.tbcOperationMetadata === true
+    transactions: includeOperationMetadata
       ? annotateTbcOperations(adjusted, histories)
       : adjusted
   }

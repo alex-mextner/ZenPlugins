@@ -517,6 +517,10 @@ export async function fetchCardAndAccountsDashboardV2 (session: SessionV2): Prom
   return response.body as CardsAndAccounts
 }
 
+function isSuccessfulHistoryResponse (response: FetchResponse | null): response is FetchResponse {
+  return response != null && Number.isInteger(response.status) && response.status >= 200 && response.status < 300
+}
+
 export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: FetchHistoryV2Data): Promise<FetchedHistoryV2> {
   const result: TransactionsByDateV2[] = []
   let lastSortColKey: number | null = null
@@ -556,7 +560,7 @@ export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: 
       parse: JSON.parse,
       stringify: JSON.stringify
     })
-    if (response == null) {
+    if (!isSuccessfulHistoryResponse(response)) {
       break
     }
     const transactionsByDate = response.body as TransactionsByDateV2[]
