@@ -1,7 +1,6 @@
 // Keep private TBC annotations behind the consuming adapter's explicit capability.
 import { scrape } from '../index'
 import { fetchAccountsV2, fetchCardsV2, fetchDepositsV2, fetchLoansV2, fetchTransactionsV2, loginV2 } from '../api'
-import { CardProductV2, FetchHistoryV2Data, TransactionRecordV2 } from '../models'
 import { TransactionRecordV2Class } from '../common-tests/classes'
 import { patchTransactions } from '../../../common/adapters'
 
@@ -15,11 +14,11 @@ jest.mock('../api', () => ({
   fetchDepositStatementsV2: jest.fn()
 }))
 
-const originalZenMoney = (global as { ZenMoney?: unknown }).ZenMoney
+const originalZenMoney = global.ZenMoney
 const bookingDate = Date.parse('2026-06-04T20:00:00.000Z')
 
 // Synthetic source records retain the observed TBC discriminants and graph shape.
-const product: CardProductV2 = {
+const product = {
   iban: 'GE00TB0000000000000011',
   friendlyName: 'Shared',
   totalBalance: 0,
@@ -69,12 +68,12 @@ const expectedExchange = {
   comment: 'კონვერტაცია'
 }
 
-let withPurchase: boolean
-let historyComplete: boolean
+let withPurchase
+let historyComplete
 
-function records (data: FetchHistoryV2Data): TransactionRecordV2[] {
+function records (data) {
   const debit = data.account.id === '101'
-  const fx: TransactionRecordV2 = {
+  const fx = {
     ...TransactionRecordV2Class.standard('კონვერტაცია', 'internal transfer', debit ? -10 : 11,
       data.currency, 1001, Number(data.account.id), debit ? 'd_1001' : 'c_1001', 'PAYMENTS', 'PAYMENTS', 5),
     typeCode: 'Fx',
@@ -97,23 +96,23 @@ function records (data: FetchHistoryV2Data): TransactionRecordV2[] {
 beforeEach(() => {
   withPurchase = true
   historyComplete = true
-  ;(loginV2 as jest.Mock).mockResolvedValue({ cookies: [], auth: {} })
-  ;(fetchCardsV2 as jest.Mock).mockResolvedValue([product])
-  ;(fetchAccountsV2 as jest.Mock).mockResolvedValue(null)
-  ;(fetchLoansV2 as jest.Mock).mockResolvedValue([])
-  ;(fetchDepositsV2 as jest.Mock).mockResolvedValue([])
-  ;(fetchTransactionsV2 as jest.Mock).mockImplementation(async (_session, _fromDate, data: FetchHistoryV2Data) => ({
+  loginV2.mockResolvedValue({ cookies: [], auth: {} })
+  fetchCardsV2.mockResolvedValue([product])
+  fetchAccountsV2.mockResolvedValue(null)
+  fetchLoansV2.mockResolvedValue([])
+  fetchDepositsV2.mockResolvedValue([])
+  fetchTransactionsV2.mockImplementation(async (_session, _fromDate, data) => ({
     transactionsByDate: [{ date: bookingDate, transactions: records(data) }],
     complete: historyComplete
   }))
 })
 
 afterEach(() => {
-  ;(global as { ZenMoney?: unknown }).ZenMoney = originalZenMoney
+  global.ZenMoney = originalZenMoney
 })
 
-async function runScrape (features?: Record<string, unknown>): Promise<Awaited<ReturnType<typeof scrape>>> {
-  ;(global as { ZenMoney?: unknown }).ZenMoney = {
+async function runScrape (features) {
+  global.ZenMoney = {
     features,
     getData: () => undefined,
     setData: () => {},
