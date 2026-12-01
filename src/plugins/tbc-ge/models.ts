@@ -172,9 +172,13 @@ export interface TransactionsByDateV2 {
   transactions: TransactionRecordV2[]
 }
 
-export interface TbcHistoryV2 {
-  data: FetchHistoryV2Data
+export interface FetchedHistoryV2 {
   transactionsByDate: TransactionsByDateV2[]
+  complete: boolean
+}
+
+export interface TbcHistoryV2 extends FetchedHistoryV2 {
+  data: FetchHistoryV2Data
 }
 
 export type TbcOperation =

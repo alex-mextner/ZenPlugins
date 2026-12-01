@@ -5,6 +5,7 @@ import { FetchHistoryV2Data, TbcHistoryV2, TbcOperation, TbcTransaction, Transac
 interface SourceMovement {
   data: FetchHistoryV2Data
   bookingDate: number
+  complete: boolean
   record: TransactionRecordV2
 }
 
@@ -20,10 +21,10 @@ function movementKey (movement: Movement): string | null {
 }
 
 function collectSource (histories: TbcHistoryV2[]): SourceMovement[] {
-  return histories.flatMap(({ data, transactionsByDate }) =>
+  return histories.flatMap(({ data, transactionsByDate, complete }) =>
     transactionsByDate.flatMap(bucket => bucket.transactions
       .filter(record => record.currency === data.currency && String(record.accountId) === data.account.id)
-      .map(record => ({ data, bookingDate: bucket.date, record }))))
+      .map(record => ({ data, bookingDate: bucket.date, complete, record }))))
 }
 
 function groupFx (source: SourceMovement[]): Map<number, SourceMovement[]> {
@@ -84,8 +85,11 @@ function purchaseCandidates (groups: Map<number, SourceMovement[]>, source: Sour
   const purchases = source.filter(isPurchase)
   const candidates = new Map<number, SourceMovement[]>()
   for (const [id, group] of groups) {
-    const credit = pairedCredit(group)
-    candidates.set(id, credit == null ? [] : purchases.filter(purchase => matchesPurchase(credit, purchase)))
+    // Incomplete and multi-leg FX can still compete for the same purchase.
+    // Strict pair validation is only required for positive classification.
+    const credits = group.filter(source => isSettled(source) && source.record.amount > 0 &&
+      source.data.account.type === AccountType.ccard && source.data.iban.length > 0)
+    candidates.set(id, purchases.filter(purchase => credits.some(credit => matchesPurchase(credit, purchase))))
   }
   return candidates
 }
@@ -104,7 +108,7 @@ function purchaseClaims (candidates: Map<number, SourceMovement[]>): Map<string,
 function isAutomaticFxEvidence (source: SourceMovement): boolean {
   const record = source.record
   // Null is the observed absence of a reference; undefined or schema drift is insufficient.
-  return isSettled(source) && record.typeCode === 'Fx' && record.transactionSubtype === 5 &&
+  return source.complete && isSettled(source) && record.typeCode === 'Fx' && record.transactionSubtype === 5 &&
     record.foreignId === null && typeof record.secondaryId === 'string' && /^BM\.Core:\d+$/.test(record.secondaryId)
 }
 
@@ -117,7 +121,7 @@ function inferOperation (group: SourceMovement[], purchases: SourceMovement[], c
     return { kind: 'currency_exchange', reason: 'ambiguous' }
   }
   const purchaseId = purchases[0]?.record.movementId
-  if (group.length !== 2 || purchases.length !== 1 || purchaseId == null ||
+  if (pairedCredit(group) == null || purchases.length !== 1 || purchaseId == null || !purchases[0].complete ||
     !group.every(isAutomaticFxEvidence)) {
     return { kind: 'currency_exchange', reason: 'unmatched' }
   }

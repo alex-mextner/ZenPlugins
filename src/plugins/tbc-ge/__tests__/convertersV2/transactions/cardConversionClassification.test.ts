@@ -40,7 +40,8 @@ function history (accountId: number, currency: string, records: TransactionRecor
       iban,
       id: String(accountId)
     },
-    transactionsByDate: [{ date: bookingDate, transactions: records }]
+    transactionsByDate: [{ date: bookingDate, transactions: records }],
+    complete: true
   }
 }
 
@@ -243,5 +244,31 @@ it('does not alter existing transactions or expose raw bank evidence', () => {
   expect(result).toEqual([{
     ...transaction,
     tbcOperation: { kind: 'card_conversion', purchaseMovementId: 'd_2001' }
+  }])
+})
+
+it.each([false, true])('counts competing FX credits even when their group is incomplete or has extra legs (%p)', extraLegs => {
+  const source = histories()
+  source[1].transactionsByDate[0].transactions.push(rawFx(1002, 202, 11, 'USD'))
+  if (extraLegs) {
+    source[0].transactionsByDate[0].transactions.push(rawFx(1002, 101, -9, 'EUR'))
+    source.push(history(303, 'GEL', [rawFx(1002, 303, -3, 'GEL')]))
+  }
+  const transaction = exchange()
+
+  expect(annotateTbcOperations([transaction], source)).toEqual([{
+    ...transaction,
+    tbcOperation: { kind: 'currency_exchange', reason: 'ambiguous' }
+  }])
+})
+
+it.each([0, 1])('keeps FX visible when source history %p is incomplete', historyIndex => {
+  const source = histories()
+  source[historyIndex].complete = false
+  const transaction = exchange()
+
+  expect(annotateTbcOperations([transaction], source)).toEqual([{
+    ...transaction,
+    tbcOperation: { kind: 'currency_exchange', reason: 'unmatched' }
   }])
 })

@@ -15,6 +15,7 @@ import {
   DeviceInfo,
   EasyLoginRequestV2,
   FetchHistoryV2Data,
+  FetchedHistoryV2,
   LoanProductV2,
   LoginResponse,
   OS_VERSION,
@@ -516,7 +517,7 @@ export async function fetchCardAndAccountsDashboardV2 (session: SessionV2): Prom
   return response.body as CardsAndAccounts
 }
 
-export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: FetchHistoryV2Data): Promise<TransactionsByDateV2[]> {
+export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: FetchHistoryV2Data): Promise<FetchedHistoryV2> {
   const result: TransactionsByDateV2[] = []
   let lastSortColKey: number | null = null
   let lastBlockedMovementDate: number | null = null
@@ -529,7 +530,8 @@ export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: 
       type: '200'
     }
   ]
-  let lastDate = new Date().getTime()
+  const seenCursors = new Set([JSON.stringify([lastSortColKey, lastBlockedMovementDate])])
+  let complete = false
   while (true) {
     const b = {
       coreAccountIds,
@@ -560,18 +562,13 @@ export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: 
     const transactionsByDate = response.body as TransactionsByDateV2[]
     assert(isArray(transactionsByDate), 'unexpected response', transactionsByDate)
     if (transactionsByDate.length === 0) {
+      complete = true
       break
     }
     let stop = false
     for (const transactionByDate of transactionsByDate) {
-      if (transactionByDate.date <= fromDate.getTime()) {
+      if (transactionByDate.date < fromDate.getTime()) {
         stop = true
-      }
-      if (lastDate === transactionByDate.date) {
-        stop = true
-      }
-      if (lastDate > transactionByDate.date) {
-        lastDate = transactionByDate.date
       }
       for (const transaction of transactionByDate.transactions) {
         if (transaction.transactionId !== null && transaction.transactionId !== 0) {
@@ -585,9 +582,15 @@ export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: 
     }
 
     if (stop) {
+      complete = true
       break
     }
+    const cursor = JSON.stringify([lastSortColKey, lastBlockedMovementDate])
+    if (seenCursors.has(cursor)) {
+      break
+    }
+    seenCursors.add(cursor)
   }
 
-  return result
+  return { transactionsByDate: result, complete }
 }

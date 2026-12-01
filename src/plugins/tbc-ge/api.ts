@@ -14,7 +14,7 @@ import {
   PASSCODE,
   Preferences,
   SessionV2,
-  TransactionsByDateV2
+  FetchedHistoryV2
 } from './models'
 import {
   fetchApiDepositsV2,
@@ -322,7 +322,7 @@ export async function fetchLoansV2 (session: SessionV2): Promise<LoanProductV2[]
   return await fetchApiLoansV2(session)
 }
 
-export async function fetchTransactionsV2 (session: SessionV2, fromDate: Date, data: FetchHistoryV2Data): Promise<TransactionsByDateV2[]> {
+export async function fetchTransactionsV2 (session: SessionV2, fromDate: Date, data: FetchHistoryV2Data): Promise<FetchedHistoryV2> {
   return await fetchHistoryV2(session, fromDate, data)
 }
 

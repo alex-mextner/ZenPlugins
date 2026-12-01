@@ -67,9 +67,9 @@ export const scrape: ScrapeFunc<Preferences> = async ({ preferences, fromDate, t
 
   const histories: TbcHistoryV2[] = []
   for (const data of fetchHistoryV2Data) {
-    const tr = await fetchTransactionsV2(session, fromDate, data)
-    histories.push({ data, transactionsByDate: tr })
-    const t = convertTransactionsV2(tr, fromDate, data)
+    const history = await fetchTransactionsV2(session, fromDate, data)
+    histories.push({ data, ...history })
+    const t = convertTransactionsV2(history.transactionsByDate, fromDate, data)
     for (const transaction of t) {
       const transactionId = transaction.movements[0].id as string
       transactionsById.set(transactionId, transaction)
@@ -90,8 +90,13 @@ export const scrape: ScrapeFunc<Preferences> = async ({ preferences, fromDate, t
       transactions.push(transaction)
     }
   }
+  const adjusted = adjustTransactions({ transactions })
+  // Standard ZenMoney DTOs must not receive private adapter annotations.
+  const adapter = ZenMoney as typeof ZenMoney & { features?: { tbcOperationMetadata?: boolean } }
   return {
     accounts,
-    transactions: annotateTbcOperations(adjustTransactions({ transactions }), histories)
+    transactions: adapter.features?.tbcOperationMetadata === true
+      ? annotateTbcOperations(adjusted, histories)
+      : adjusted
   }
 }
