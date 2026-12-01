@@ -17,6 +17,7 @@ jest.mock('../api', () => ({
 const { fetchAccountsV2, fetchCardsV2, fetchDepositsV2, fetchLoansV2, fetchTransactionsV2, loginV2 } = require('../api')
 const { scrape } = require('../index')
 
+const { Response } = global
 const originalZenMoney = global.ZenMoney
 const originalFetch = global.fetch
 const bookingDate = Date.parse('2026-06-04T20:00:00.000Z')
