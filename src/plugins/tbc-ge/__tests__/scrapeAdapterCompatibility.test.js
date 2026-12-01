@@ -78,6 +78,8 @@ let historyComplete
 let overlapPages
 let duplicateFx
 let historyRequests
+let errorHistoryPage
+let errorHistoryStatus
 
 function records (data) {
   const debit = data.account.id === '101'
@@ -107,6 +109,8 @@ beforeEach(() => {
   overlapPages = false
   duplicateFx = false
   historyRequests = []
+  errorHistoryPage = undefined
+  errorHistoryStatus = 503
   loginV2.mockResolvedValue({ cookies: [], auth: {} })
   fetchCardsV2.mockResolvedValue([product])
   fetchAccountsV2.mockResolvedValue(null)
@@ -126,6 +130,12 @@ beforeEach(() => {
     const currency = coreAccountIds[0].currency
     const data = { account: { id: currency === 'EUR' ? '101' : '202' }, currency }
     historyRequests.push({ currency, lastSortColKey })
+    if (historyRequests.length === errorHistoryPage) {
+      return new Response(JSON.stringify({ error: 'Synthetic history failure' }), {
+        status: errorHistoryStatus,
+        headers: { 'content-type': 'application/json' }
+      })
+    }
     let page = []
     if (lastSortColKey === undefined) {
       page = [{ date: bookingDate, transactions: records(data) }]
@@ -214,4 +224,14 @@ it.each([false, true])('handles overlapping cursor pages through scrape without 
       tbcOperation: { kind: 'card_conversion', purchaseMovementId: 'd_2001' }
     }])
     expect(historyRequests).toHaveLength(repeatedFx ? 6 : 5)
+  })
+
+it.each([[401, 1], [401, 2], [503, 1], [503, 2]])(
+  'preserves scrape errors for HTTP %p error objects on history page %p', async (status, page) => {
+    overlapPages = true
+    errorHistoryPage = page
+    errorHistoryStatus = status
+
+    await expect(runScrape()).rejects.toThrow('unexpected response')
+    expect(historyRequests).toHaveLength(page)
   })

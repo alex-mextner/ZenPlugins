@@ -518,7 +518,12 @@ export async function fetchCardAndAccountsDashboardV2 (session: SessionV2): Prom
 }
 
 function isSuccessfulHistoryResponse (response: FetchResponse | null): response is FetchResponse {
-  return response != null && Number.isInteger(response.status) && response.status >= 200 && response.status < 300
+  if (response == null) {
+    return false
+  }
+  // Preserve the existing error behavior for non-array provider responses.
+  assert(isArray(response.body), 'unexpected response', response.body)
+  return Number.isInteger(response.status) && response.status >= 200 && response.status < 300
 }
 
 export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: FetchHistoryV2Data): Promise<FetchedHistoryV2> {
@@ -564,7 +569,6 @@ export async function fetchHistoryV2 (session: SessionV2, fromDate: Date, data: 
       break
     }
     const transactionsByDate = response.body as TransactionsByDateV2[]
-    assert(isArray(transactionsByDate), 'unexpected response', transactionsByDate)
     if (transactionsByDate.length === 0) {
       complete = true
       break
