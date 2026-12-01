@@ -157,6 +157,9 @@ export interface TransactionRecordV2 {
   subCategoryCode: string
   isSplit: null | boolean
   transactionSubtype: number | null // null if blocked
+  typeCode?: string | null
+  foreignId?: number | string | null
+  secondaryId?: string | null
   blockedMovementDate: null | number // null if not blocked
   blockedMovementCardId: null | number // null if not blocked
   blockedMovementIban: null | string // null if not blocked
@@ -167,6 +170,19 @@ export interface TransactionRecordV2 {
 export interface TransactionsByDateV2 {
   date: number
   transactions: TransactionRecordV2[]
+}
+
+export interface TbcHistoryV2 {
+  data: FetchHistoryV2Data
+  transactionsByDate: TransactionsByDateV2[]
+}
+
+export type TbcOperation =
+  { kind: 'card_conversion', purchaseMovementId: string } |
+  { kind: 'currency_exchange', reason: 'external_reference' | 'ambiguous' | 'unmatched' }
+
+export interface TbcTransaction extends Transaction {
+  tbcOperation?: TbcOperation
 }
 
 export interface PreparedCardV2 {

@@ -1,7 +1,8 @@
 import { Account, ExtendedTransaction, ScrapeFunc } from '../../types/zenmoney'
 import { fetchAccountsV2, fetchCardsV2, fetchDepositStatementsV2, fetchDepositsV2, fetchLoansV2, fetchTransactionsV2, loginV2 } from './api'
 import { convertLoansV2, convertAccountsV2, convertCardsV2, convertDepositV2, convertStatementV2, convertTransactionsV2 } from './converters'
-import { AuthV2, FetchHistoryV2Data, Preferences } from './models'
+import { AuthV2, FetchHistoryV2Data, Preferences, TbcHistoryV2 } from './models'
+import { annotateTbcOperations } from './cardConversions'
 import { adjustTransactions } from '../../common/transactionGroupHandler'
 import { validateAuth } from './utils'
 
@@ -64,8 +65,10 @@ export const scrape: ScrapeFunc<Preferences> = async ({ preferences, fromDate, t
     accountToSyncIds.set(account.id, [account.id])
   }
 
+  const histories: TbcHistoryV2[] = []
   for (const data of fetchHistoryV2Data) {
     const tr = await fetchTransactionsV2(session, fromDate, data)
+    histories.push({ data, transactionsByDate: tr })
     const t = convertTransactionsV2(tr, fromDate, data)
     for (const transaction of t) {
       const transactionId = transaction.movements[0].id as string
@@ -91,6 +94,6 @@ export const scrape: ScrapeFunc<Preferences> = async ({ preferences, fromDate, t
   }
   return {
     accounts,
-    transactions: adjustTransactions({ transactions })
+    transactions: annotateTbcOperations(adjustTransactions({ transactions }), histories)
   }
 }
